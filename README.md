@@ -7,6 +7,11 @@ needed, then goes back to deep sleep for months of battery life.
 This is my first electronics project, built step by step to learn how each
 part works (buses, deep sleep, power, enclosure design).
 
+<p align="center">
+  <img src="docs/images/jalon-1-bonjourno.jpg" alt="The 2.9 inch e-paper screen showing 'Bonjourno' in black and 'Boubou &amp; Boubou' in red" width="360">
+  <br><em>Milestone 1: first text on the black/white/red e-paper screen.</em>
+</p>
+
 ## Hardware
 
 | Part | Notes |
