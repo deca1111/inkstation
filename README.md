@@ -36,7 +36,7 @@ The enclosure is designed in Fusion 360 and 3D-printed.
 | 1 | "Hello World" on the e-paper screen | done |
 | 2 | Sensor readings in the serial monitor | next |
 | 3 | First working thermometer on screen | — |
-| 4 | Deep sleep and smart refresh | — |
+| 4 | Deep sleep and smart refresh | 4a done (demo without sensor) |
 | 5 | Running on battery, battery level shown | — |
 | 6 | 3D-printed enclosure | — |
 
