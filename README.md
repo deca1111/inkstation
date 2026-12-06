@@ -27,8 +27,8 @@ The enclosure is designed in Fusion 360 and 3D-printed.
 
 | Milestone | Goal | State |
 |---|---|---|
-| 0 | Toolchain set up, onboard LED blinks a word in Morse | in progress |
-| 1 | "Hello World" on the e-paper screen | — |
+| 0 | Toolchain set up, onboard LED blinks a word in Morse | done |
+| 1 | "Hello World" on the e-paper screen | next |
 | 2 | Sensor readings in the serial monitor | — |
 | 3 | First working thermometer on screen | — |
 | 4 | Deep sleep and smart refresh | — |
