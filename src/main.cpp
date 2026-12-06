@@ -1,99 +1,63 @@
 #include <Arduino.h>
+#include <SPI.h>
+#include <GxEPD2_3C.h>
+#include <Fonts/FreeSansBold18pt7b.h>
+#include <Fonts/FreeSans9pt7b.h>
 
-// Blue onboard LED of the ESP32-C3 Super Mini, wired active-low.
-constexpr uint8_t LED_PIN = 8;
-constexpr uint8_t LED_ON = LOW;
-constexpr uint8_t LED_OFF = HIGH;
+// --- Wiring: WeAct 2.9" black/white/red e-paper -> ESP32-C3 Super Mini ---
+constexpr int8_t EPD_SCK  = 4;   // "SCL" on the screen (SPI clock, not I2C)
+constexpr int8_t EPD_MOSI = 6;   // "SDA" on the screen (SPI data, not I2C)
+constexpr int8_t EPD_CS   = 7;   // chip select, active low
+constexpr int8_t EPD_DC   = 1;   // LOW = command, HIGH = data
+constexpr int8_t EPD_RST  = 3;   // reset, active low
+constexpr int8_t EPD_BUSY = 10;  // HIGH while the screen refreshes
 
-// Word blinked in a loop.
-const char* const WORD = "BOUBOU";
+// 3-color driver for the SSD1680 128x296 panel, with a full-screen buffer.
+GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT> display(
+    GxEPD2_290_C90c(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
 
-// Base Morse time unit, in milliseconds (one BOUBOU cycle = 76 units).
-constexpr uint32_t UNIT_MS = 200;
-
-// Morse code of A..Z, '.' = dot, '-' = dash.
-static const char* const LETTERS[26] = {
-  ".-",   // A
-  "-...", // B
-  "-.-.", // C
-  "-..",  // D
-  ".",    // E
-  "..-.", // F
-  "--.",  // G
-  "....", // H
-  "..",   // I
-  ".---", // J
-  "-.-",  // K
-  ".-..", // L
-  "--",   // M
-  "-.",   // N
-  "---",  // O
-  ".--.", // P
-  "--.-", // Q
-  ".-.",  // R
-  "...",  // S
-  "-",    // T
-  "..-",  // U
-  "...-", // V
-  ".--",  // W
-  "-..-", // X
-  "-.--", // Y
-  "--..", // Z
-};
-
-// Morse code of 0..9.
-static const char* const DIGITS[10] = {
-  "-----", ".----", "..---", "...--", "....-",
-  ".....", "-....", "--...", "---..", "----.",
-};
-
-// Returns the Morse code of c (A-Z, a-z, 0-9), or nullptr if unsupported.
-const char* morseFor(char c) {
-  if (c >= 'a' && c <= 'z') c = c - 'a' + 'A';
-  if (c >= 'A' && c <= 'Z') return LETTERS[c - 'A'];
-  if (c >= '0' && c <= '9') return DIGITS[c - '0'];
-  return nullptr;
+// Prints `text` horizontally centered at baseline y.
+void printCentered(const char* text, int16_t y) {
+  int16_t x1, y1;
+  uint16_t w, h;
+  display.getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
+  display.setCursor((display.width() - w) / 2 - x1, y);
+  display.print(text);
 }
 
-// One symbol: LED on for `units`, then off for 1 unit (gap inside a letter).
-void blinkSymbol(uint32_t units) {
-  digitalWrite(LED_PIN, LED_ON);
-  delay(units * UNIT_MS);
-  digitalWrite(LED_PIN, LED_OFF);
-  delay(UNIT_MS);
-}
+void drawHello() {
+  display.setRotation(1);  // landscape: 296 x 128
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    display.fillScreen(GxEPD_WHITE);
+    display.drawRect(4, 4, display.width() - 8, display.height() - 8, GxEPD_BLACK);
+    display.drawRect(8, 8, display.width() - 16, display.height() - 16, GxEPD_RED);
 
-// Blinks `word` with standard timings:
-// dot = 1, dash = 3, gap inside a letter = 1, between letters = 3, between words = 7.
-void blinkMorse(const char* word) {
-  for (const char* p = word; *p != '\0'; ++p) {
-    if (*p == ' ') {
-      delay(4 * UNIT_MS);  // 3 already elapsed after the previous letter -> 7
-      continue;
-    }
+    display.setFont(&FreeSansBold18pt7b);
+    display.setTextColor(GxEPD_BLACK);
+    printCentered("Bonjourno", 58);
 
-    const char* code = morseFor(*p);
-    if (code == nullptr) {
-      Serial.printf("[%8lu ms] '%c' : unsupported, skipped\n", millis(), *p);
-      continue;
-    }
-
-    Serial.printf("[%8lu ms] %c  %s\n", millis(), *p, code);
-    for (const char* s = code; *s != '\0'; ++s) {
-      blinkSymbol(*s == '-' ? 3 : 1);
-    }
-    delay(2 * UNIT_MS);  // 1 already elapsed after the last symbol -> 3
-  }
+    display.setFont(&FreeSans9pt7b);
+    display.setTextColor(GxEPD_RED);
+    printCentered("Boubou & Boubou", 98);
+  } while (display.nextPage());
 }
 
 void setup() {
   Serial.begin(115200);
-  pinMode(LED_PIN, OUTPUT);
-  digitalWrite(LED_PIN, LED_OFF);
+  delay(1500);  // leave time to open the serial monitor
+  Serial.println("Jalon 1 : Bonjourno");
+
+  SPI.begin(EPD_SCK, -1, EPD_MOSI, EPD_CS);  // no MISO: the screen only listens
+  display.init(115200, true, 50, false);
+
+  uint32_t start = millis();
+  drawHello();
+  Serial.printf("Refresh took %lu ms\n", millis() - start);
+
+  display.hibernate();  // deep sleep for the screen: ~0 uA, image stays
+  Serial.println("Screen hibernating. Unplug the USB: the image stays.");
 }
 
-void loop() {
-  blinkMorse(WORD);
-  Serial.printf("[%8lu ms] -- end of word --\n", millis());
-  delay(4 * UNIT_MS);  // 3 already elapsed after the last letter -> 7
-}
+void loop() {}
