@@ -56,4 +56,4 @@ Fin de cycle : `display.hibernate()`, `esp_sleep_enable_timer_wakeup()`, `esp_de
       après soudure. Instrumentation ajoutée : LED pendant l'éveil, journal horodaté,
       attente du moniteur après un démarrage.)*
 - [x] Appuyer sur RST et vérifier la prédiction sur le compteur.
-- [ ] Commit et push.
+- [x] Commit et push (version instrumentée, en attendant la soudure).

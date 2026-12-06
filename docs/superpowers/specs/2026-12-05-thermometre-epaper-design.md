@@ -53,6 +53,12 @@ domotique (Home Assistant, etc.).
   mauvais contact**.
 - Le soudage des broches et les mesures au multimètre (consommation, LED, diode)
   se font lors d'une session chez l'ami, avant les jalons 4 et 5.
+- **Mise à jour du 2026-12-06** : Léo a commandé sur AliExpress son propre matériel de
+  prototypage (breadboard MB102 830 points avec module d'alimentation et fils, puis d'autres
+  articles : instruments de mesure, composants). Toujours pas de fer à souder : la soudure
+  reste chez l'ami. Le projet reprend à la réception des colis. Léo a aussi une deuxième
+  ESP32-C3 Super Mini en réserve.
+- Pour mesurer le courant de sommeil (jalon 4b), le multimètre doit avoir un **calibre µA**.
 
 ## Matériel
 
@@ -146,7 +152,24 @@ Chaque jalon = un objectif, une notion apprise, un test de Léo.
   Broches disponibles sur la Super Mini : GPIO0 à 10, 20 et 21.
   Proposition de départ : écran sur SCK=4, MOSI=6, CS=7, DC=1, RST=3, BUSY=10 ;
   capteur (I²C) sur SDA=20, SCL=21 ; mesure de la batterie sur GPIO0, une entrée analogique.
-  À figer aux jalons 1-2.
+  À figer aux jalons 1-2. **Bouton de réveil sur GPIO5** : seules les GPIO0 à 5 peuvent réveiller
+  le C3 depuis le sommeil profond.
+  Bilan (2026-12-06) : 10 broches utilisées sur 13 ; il reste GPIO2, 8 et 9, toutes des broches
+  de démarrage. Un capteur I²C de plus ne coûte aucune broche (bus partagé, une adresse par
+  composant). Pas besoin d'une autre carte.
+- **Mesure de la batterie (jalon 5)** : pont diviseur **2 × 1 MΩ** entre B+ et GND, point milieu
+  sur GPIO0, **100 nF** en parallèle sur la résistance du bas.
+  - Le pont divise par 2 : 4,2 V → 2,1 V, sous la plage utile de l'ADC du C3 (~2,5 V).
+  - 1 MΩ plutôt que 10 ou 100 kΩ : le pont consomme en permanence, ~2 µA au lieu de 210 ou 21 µA.
+  - Le 100 nF sert de réservoir : à travers 500 kΩ, le condensateur d'échantillonnage de
+    l'ADC ne se chargerait pas à temps.
+  - Logiciel : `analogReadMilliVolts()` (calibration usine), moyenne de plusieurs lectures,
+    × 2, mesure **avant** le rafraîchissement de l'écran (la chute de tension sous charge
+    fausse la lecture).
+  - Conversion tension → niveau par une table interpolée par morceaux (courbe LiPo non
+    linéaire, plateau vers 3,7–3,8 V), affichée en 4 ou 5 barres plutôt qu'en %.
+  - Pendant la charge, la tension ne dit rien du niveau : lire la broche CHRG du TP4056 si
+    on veut l'afficher (optionnel).
 - **Intervalle de réveil et seuils de redessin** : décidés avec Léo au jalon 4.
   Les valeurs du tableau d'autonomie (5 min, ~2 rafraîchissements par heure) ne servent
   qu'à l'estimation. Le principe, lui, est acquis : sommeil profond entre deux réveils, et
