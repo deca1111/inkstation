@@ -19,14 +19,26 @@ part works (buses, deep sleep, power, enclosure design).
 | ESP32-C3 Super Mini | Wi-Fi/BLE microcontroller, native USB |
 | WeAct 2.9" e-paper, black/white/red, 296×128 | SPI, keeps the image without power |
 | AHT20 + BMP280 module | temperature, humidity, pressure over I²C |
-| TP4056 USB-C charger with protection | charges a 3.7 V LiPo cell |
-| LiPo battery 3.7 V | capacity chosen with the enclosure |
+| TP4056 USB-C charger with protection | charges the cell in place over USB-C |
+| 18650 Li-ion cell (LiitoKala 34B, 3400 mAh) | in a standard holder |
 
 The enclosure is designed in Fusion 360 and 3D-printed.
 
 ## Software
 
 [PlatformIO](https://platformio.org/) with the Arduino framework.
+
+## Assembly simulator
+
+A small 3D simulator of the build runs in the browser: every part at real
+size on a cutting mat, wires you can follow and drag around, and a simplified
+model of the battery, the deep-sleep cycle and the e-paper refresh.
+
+```
+python -m http.server 8123 --directory sim
+```
+
+Then open http://localhost:8123.
 
 ## Status
 
