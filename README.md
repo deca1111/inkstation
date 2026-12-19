@@ -32,7 +32,10 @@ The enclosure is designed in Fusion 360 and 3D-printed.
 
 A small 3D simulator of the build runs in the browser: every part at real
 size on a cutting mat, wires you can follow and drag around, and a simplified
-model of the battery, the deep-sleep cycle and the e-paper refresh.
+model of the battery, the deep-sleep cycle and the e-paper refresh. A design
+mode resizes the perfboard, lets you move blocks on its hole grid and swap
+connectors (straight Dupont, right-angle header, soldered wires) to estimate
+the size of the electronics before drawing the enclosure.
 
 ```
 python -m http.server 8123 --directory sim
