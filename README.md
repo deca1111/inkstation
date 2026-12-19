@@ -35,7 +35,9 @@ size on a cutting mat, wires you can follow and drag around, and a simplified
 model of the battery, the deep-sleep cycle and the e-paper refresh. A design
 mode resizes the perfboard, lets you move blocks on its hole grid and swap
 connectors (straight Dupont, right-angle header, soldered wires) to estimate
-the size of the electronics before drawing the enclosure.
+the size of the electronics before drawing the enclosure. In that mode each
+part gets a 3D handle (move and rotate on three axes, world or local frame),
+and translucent boxes and cylinders help rough out the shape of the object.
 
 ```
 python -m http.server 8123 --directory sim
