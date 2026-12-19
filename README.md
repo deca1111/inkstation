@@ -49,7 +49,14 @@ in the browser console): framed camera views, part positions in mm, collision
 and "does it fit" checks, dimension lines and custom shapes such as extruded
 side profiles. It is what Claude uses to work in the simulator alongside you.
 Parametric enclosure designs live in `sim/designs/` and run in the page with
-`await ink.run('designs/pupitre.js', { D: 42 })`.
+`await ink.run('designs/cube-biseau.js', { ang: 45 })`.
+
+Cables are routed automatically inside the enclosure (shortest free path on a
+2.5 mm grid). The **Câbles** section of the design panel, or `ink.cables()`,
+gives each cable's real length, the Dupont length to buy, the free room in
+front of each plug (14 mm housing + 6 mm to bend the wire) and anything in the
+way. Move blocks on the perfboard (drag them, or `ink.block('sensor', [17, 3])`)
+and the report updates.
 
 ```
 python sim/serve.py
