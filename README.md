@@ -44,6 +44,11 @@ exported to or imported from a JSON file
 (files listed in `sim/configs/index.json` show up in the app), and every change
 can be undone with Ctrl+Z.
 
+The page also exposes a small scripting API, `window.ink` (type `ink.help()`
+in the browser console): framed camera views, part positions in mm, collision
+and "does it fit" checks, dimension lines and custom shapes such as extruded
+side profiles. It is what Claude uses to work in the simulator alongside you.
+
 ```
 python -m http.server 8123 --directory sim
 ```
