@@ -38,6 +38,9 @@ connectors (straight Dupont, right-angle header, soldered wires) to estimate
 the size of the electronics before drawing the enclosure. In that mode each
 part gets a 3D handle (move and rotate on three axes, world or local frame),
 and translucent boxes and cylinders help rough out the shape of the object.
+Layouts can be saved in the browser, exported to or imported from a JSON file
+(files listed in `sim/configs/index.json` show up in the app), and every change
+can be undone with Ctrl+Z.
 
 ```
 python -m http.server 8123 --directory sim
