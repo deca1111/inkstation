@@ -50,10 +50,13 @@ and "does it fit" checks, dimension lines and custom shapes such as extruded
 side profiles. It is what Claude uses to work in the simulator alongside you.
 
 ```
-python -m http.server 8123 --directory sim
+python sim/serve.py
 ```
 
-Then open http://localhost:8123.
+Then open http://localhost:8123. The small server (standard library only) also
+keeps every browser open on it in sync, live, and lets "Enregistrer" write
+straight into `sim/configs`. Plain `python -m http.server 8123 --directory sim`
+still works, without those two extras.
 
 ## Status
 
