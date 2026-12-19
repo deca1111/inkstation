@@ -48,6 +48,8 @@ The page also exposes a small scripting API, `window.ink` (type `ink.help()`
 in the browser console): framed camera views, part positions in mm, collision
 and "does it fit" checks, dimension lines and custom shapes such as extruded
 side profiles. It is what Claude uses to work in the simulator alongside you.
+Parametric enclosure designs live in `sim/designs/` and run in the page with
+`await ink.run('designs/pupitre.js', { D: 42 })`.
 
 ```
 python sim/serve.py
