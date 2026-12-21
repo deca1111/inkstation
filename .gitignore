@@ -4,6 +4,3 @@
 # VS Code (keep only the recommended extensions list)
 .vscode/*
 !.vscode/extensions.json
-
-# simulator: shared live state written by sim/serve.py
-sim/.live.json

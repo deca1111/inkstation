@@ -28,46 +28,23 @@ The enclosure is designed in Fusion 360 and 3D-printed.
 
 [PlatformIO](https://platformio.org/) with the Arduino framework.
 
-## Assembly simulator
+## Dry-fit in 3D
 
-A small 3D simulator of the build runs in the browser: every part at real
-size on a cutting mat, wires you can follow and drag around, and a simplified
-model of the battery, the deep-sleep cycle and the e-paper refresh. A design
-mode resizes the perfboard, lets you move blocks on its hole grid and swap
-connectors (straight Dupont, right-angle header, soldered wires) to estimate
-the size of the electronics before drawing the enclosure. In that mode each
-part gets a 3D handle (move and rotate on three axes, world or local frame),
-and translucent boxes and cylinders help rough out the shape of the object.
-Layouts can be saved in the browser or, in Chrome and Edge, straight into a
-folder you pick (choose `sim/configs` to keep them in the repo); they can also be
-exported to or imported from a JSON file
-(files listed in `sim/configs/index.json` show up in the app), and every change
-can be undone with Ctrl+Z.
+The build is laid out in [dryfit](https://github.com/deca1111/dryfit), a 3D
+workbench in the browser: every part at real size on a cutting mat, the
+perfboard and its wiring, the cables with the Dupont lengths to buy, the
+enclosure designs, and a simulation of the battery, the deep-sleep cycle and
+the e-paper refresh.
 
-The page also exposes a small scripting API, `window.ink` (type `ink.help()`
-in the browser console): framed camera views, part positions in mm, collision
-and "does it fit" checks, dimension lines and custom shapes such as extruded
-side profiles. It is what Claude uses to work in the simulator alongside you.
-Parametric enclosure designs live in `sim/designs/` and run in the page with
-`await ink.run('designs/cube-compact.js', { D: 50, H: 52 })` (current proposal:
-60° bevel, body + screwed bottom plate) or `designs/cube-biseau.js` (v2).
-
-Cables are routed automatically inside the enclosure (shortest free path on a
-2.5 mm grid). The **Câbles** section of the design panel, or `ink.cables()`,
-gives each cable's real length, the Dupont length to buy, the free room in
-front of each plug (14 mm housing + 6 mm to bend the wire) and anything in the
-way. Display settings (mode, cables, mug, labels, open panels, camera) are kept
-across reloads. Move blocks on the perfboard (drag them, or `ink.block('sensor', [17, 3])`)
-and the report updates.
+The dryfit project of this station lives in [`hardware/dryfit/`](hardware/dryfit):
+`dryfit.json` (the parts, the perfboard and its nets, the wires), `variants/`
+(the saved layouts), `enclosures/` (parametric enclosure scripts, the current
+proposal is `compact-cube.js`) and `firmware/stub.js` (the wake cycle played
+against the simulated parts). With dryfit cloned next to this repo:
 
 ```
-python sim/serve.py
+python ../dryfit/dryfit.py hardware/dryfit
 ```
-
-Then open http://localhost:8123. The small server (standard library only) also
-keeps every browser open on it in sync, live, and lets "Enregistrer" write
-straight into `sim/configs`. Plain `python -m http.server 8123 --directory sim`
-still works, without those two extras.
 
 ## Status
 
