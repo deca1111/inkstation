@@ -27,7 +27,7 @@
 #endif
 
 // Shown at the bottom of the screen: change it to see that an update went through.
-constexpr const char* VERSION = "v5";
+constexpr const char* VERSION = "v6";
 
 // --- Wiring: WeAct 2.9" black/white/red e-paper (SPI) ---
 constexpr int8_t EPD_SCK  = 4;   // "SCL" on the screen (SPI clock, not I2C)
@@ -401,30 +401,64 @@ void pickTxPower() {
   Serial.printf("  -> %s dBm\n", best->name);
 }
 
-// Three tries, louder and louder. The LED blinks fast meanwhile.
+// List the networks around, and return the strongest access point with our name (-1: none).
+int findNetwork() {
+  int found = WiFi.scanNetworks();
+  if (found < 0) {
+    Serial.printf("  recherche impossible (erreur %d)\n", found);
+    return -1;
+  }
+  int best = -1;
+  for (int i = 0; i < found; ++i) {
+    bool ours = WiFi.SSID(i) == WIFI_SSID;
+    Serial.printf("  %s %4d dBm, canal %2d\n", ours ? "NOTRE RESEAU" : "autre reseau",
+                  static_cast<int>(WiFi.RSSI(i)), static_cast<int>(WiFi.channel(i)));
+    if (ours && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  }
+  Serial.printf("  %d reseaux vus, le notre : %s\n", found, best < 0 ? "ABSENT" : "present");
+  return best;
+}
+
+// Look for the network, then try three transmit powers. The LED blinks fast meanwhile.
 bool connectWifi() {
   constexpr wifi_power_t POWERS[] = {WIFI_POWER_8_5dBm, WIFI_POWER_15dBm, WIFI_POWER_19_5dBm};
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(HOSTNAME);
-  for (wifi_power_t power : POWERS) {
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-    WiFi.setTxPower(power);
-    WiFi.setSleep(false);  // radio always listening: power saving loses packets and slows the update
-    uint32_t t0 = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 10000) blink(1, 100);
-    if (WiFi.status() == WL_CONNECTED) return true;
-    Serial.printf("  echec a %.1f dBm (etat %d)\n", static_cast<int>(power) / 4.0f, static_cast<int>(WiFi.status()));
-    WiFi.disconnect();
-    delay(200);
+  static volatile int reason;  // why the last connection failed
+  static bool listening = false;
+  if (!listening) {
+    listening = true;
+    WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { reason = info.wifi_sta_disconnected.reason; },
+                 ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   }
 
-  // Why? Look for the network.
-  int found = WiFi.scanNetworks(), best = -1;
-  for (int i = 0; i < found; ++i) {
-    if (WiFi.SSID(i) == WIFI_SSID && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(false);  // one attempt at a time
+  WiFi.setHostname(HOSTNAME);
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);  // radio always listening: power saving loses packets and slows the update
+
+  for (wifi_power_t power : POWERS) {
+    WiFi.setTxPower(power);
+    Serial.printf("Essai a %.1f dBm\n", static_cast<int>(power) / 4.0f);
+    int network = findNetwork();
+    if (network < 0) {
+      blink(3, 100);
+      continue;
+    }
+    uint8_t bssid[6];
+    memcpy(bssid, WiFi.BSSID(network), sizeof(bssid));
+    int32_t channel = WiFi.channel(network);
+
+    reason = 0;
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD, channel, bssid);
+    uint32_t t0 = millis();
+    while (WiFi.status() != WL_CONNECTED && reason == 0 && millis() - t0 < 10000) blink(1, 100);
+    if (WiFi.status() == WL_CONNECTED) return true;
+    int why = reason;
+    Serial.printf("  echec : raison %d (%s)\n", why,
+                  why ? WiFi.STA.disconnectReasonName(static_cast<wifi_err_reason_t>(why)) : "pas de reponse");
+    WiFi.disconnect();
+    delay(500);
   }
-  if (best >= 0) Serial.printf("  reseau vu a %d dBm : liaison trop faible ou mot de passe\n", static_cast<int>(WiFi.RSSI(best)));
-  else Serial.printf("  reseau introuvable parmi %d vus : nom, distance, ou 5 GHz seulement\n", max(found, 0));
   return false;
 }
 
