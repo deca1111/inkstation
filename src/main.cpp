@@ -25,7 +25,7 @@
 #endif
 
 // Shown at the bottom of the screen: change it to see that an update went through.
-constexpr const char* VERSION = "v1";
+constexpr const char* VERSION = "v2";
 
 // --- Wiring: WeAct 2.9" black/white/red e-paper (SPI) ---
 constexpr int8_t EPD_SCK  = 4;   // "SCL" on the screen (SPI clock, not I2C)
@@ -50,6 +50,9 @@ constexpr uint8_t BATTERY_PIN = 0;
 constexpr float V_ABSENT = 2.5f;    // under it: no battery behind the divider
 constexpr float V_EMPTY = 3.3f;     // stop here to protect the cell
 constexpr float V_USB = 4.4f;       // no Li-ion cell goes that high: USB power
+// Charging lifts the voltage at once (measured: 3.86 V -> 4.23 V, back to 3.87 V).
+constexpr float CHARGE_STEP = 0.10f;
+constexpr float V_CHARGING = 4.22f;  // a cell at rest does not go that high
 constexpr float BAR_LEVELS[] = {3.55f, 3.70f, 3.80f, 3.95f};
 
 // --- Update over Wi-Fi: hold the button ---
@@ -69,6 +72,7 @@ struct Measure {
   bool ahtOk, bmpOk;
   float temp, hum, pres;
   float volts;  // battery
+  bool charging;
 };
 
 enum class Power { Absent, Empty, Battery, Usb };
@@ -89,6 +93,9 @@ int batteryBars(float v) {
 RTC_DATA_ATTR uint32_t cycle = 0;
 RTC_DATA_ATTR uint32_t skipped = 0;  // wake-ups since the last redraw
 RTC_DATA_ATTR Measure shown = {};    // what the screen displays
+RTC_DATA_ATTR float lastVolts = 0;   // at the previous wake-up
+RTC_DATA_ATTR float peakVolts = 0;   // highest since the charge began
+RTC_DATA_ATTR bool charging = false;
 
 GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT> display(
     GxEPD2_290_C90c(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
@@ -120,9 +127,29 @@ float readBattery() {
   return mv / 16 * 2 / 1000.0f;  // the divider halves the voltage
 }
 
+// A cell does not climb by itself: a jump means that the charger was plugged in,
+// a drop from the highest voltage that it was unplugged.
+bool updateCharging(float v) {
+  if (powerState(v) != Power::Battery) {
+    charging = false;
+  } else if (charging) {
+    peakVolts = max(peakVolts, v);
+    if (v < peakVolts - CHARGE_STEP) charging = false;
+  } else {
+    bool jumped = powerState(lastVolts) == Power::Battery && v > lastVolts + CHARGE_STEP;
+    if (jumped || v >= V_CHARGING) {
+      charging = true;
+      peakVolts = v;
+    }
+  }
+  lastVolts = v;
+  return charging;
+}
+
 Measure readSensors() {
   Measure m = {};
   m.volts = readBattery();  // before the screen: its refresh pulls the voltage down
+  m.charging = updateCharging(m.volts);
   Wire.begin(I2C_SDA, I2C_SCL);
 
   sensors_event_t humidity, temperature;
@@ -151,7 +178,8 @@ bool needsRedraw(const Measure& m, Wake wake) {
   if (wake != Wake::Timer || skipped >= MAX_SKIPPED) return true;
   if (m.ahtOk != shown.ahtOk || m.bmpOk != shown.bmpOk) return true;
   if (powerState(m.volts) != powerState(shown.volts)) return true;
-  if (batteryBars(m.volts) != batteryBars(shown.volts) && fabsf(m.volts - shown.volts) >= 0.05f) return true;
+  if (m.charging != shown.charging) return true;
+  if (!m.charging && batteryBars(m.volts) != batteryBars(shown.volts) && fabsf(m.volts - shown.volts) >= 0.05f) return true;
   if (m.ahtOk && (fabsf(m.temp - shown.temp) >= DELTA_TEMP || fabsf(m.hum - shown.hum) >= DELTA_HUM)) return true;
   return m.bmpOk && fabsf(m.pres - shown.pres) >= DELTA_PRES;
 }
@@ -164,15 +192,21 @@ void text(int16_t x, int16_t y, const GFXfont* font, uint16_t color, const char*
   display.print(s);
 }
 
-// Battery icon at the bottom right, red when it is time to charge.
-void drawBattery(float v) {
+// Battery icon at the bottom right, red when it is time to charge. A bolt
+// replaces the bars during a charge: the voltage no longer tells the level.
+void drawBattery(float v, bool charging) {
   Power power = powerState(v);
   int bars = power == Power::Usb ? 4 : batteryBars(v);
-  uint16_t color = power == Power::Battery && bars == 0 ? GxEPD_RED : GxEPD_BLACK;
+  uint16_t color = power == Power::Battery && !charging && bars == 0 ? GxEPD_RED : GxEPD_BLACK;
   display.drawRect(262, 106, 27, 14, color);
   display.fillRect(289, 110, 3, 6, color);
   if (power == Power::Absent) {
     display.drawLine(262, 119, 288, 106, color);
+    return;
+  }
+  if (charging) {
+    display.fillTriangle(278, 107, 269, 114, 276, 114, GxEPD_RED);
+    display.fillTriangle(273, 118, 282, 111, 275, 111, GxEPD_RED);
     return;
   }
   for (int i = 0; i < bars; ++i) display.fillRect(265 + i * 6, 109, 4, 8, color);
@@ -230,7 +264,7 @@ void drawScreen(const Measure& m, Wake wake) {
     text(218, 90, &FreeSans9pt7b, GxEPD_BLACK, "hPa");
 
     display.fillRect(4, 100, 288, 1, GxEPD_BLACK);
-    drawBattery(m.volts);
+    drawBattery(m.volts, m.charging);
     if (ok) {
       text(4, 119, &FreeSans9pt7b, GxEPD_BLACK, status);
       text(210, 119, &FreeSans9pt7b, GxEPD_BLACK, volts);
@@ -351,7 +385,7 @@ void setup() {
   Measure m = readSensors();
   Power power = powerState(m.volts);
   Serial.printf("Alim   : %.2f V%s\n", m.volts,
-                power == Power::Usb ? " (USB)" : power == Power::Absent ? " (pas de batterie)" : "");
+                power == Power::Usb ? " (USB)" : power == Power::Absent ? " (pas de batterie)" : m.charging ? " (en charge)" : "");
   if (power == Power::Empty) {
     if (powerState(shown.volts) != Power::Empty) refreshScreen(m, wake);
     shown = m;
