@@ -356,6 +356,7 @@ void blink(int times, uint32_t ms) {
   }
 }
 
+#if HAS_SECRETS
 // List the networks around, and return the strongest access point with our name (-1: none).
 int findNetwork() {
   int found = WiFi.scanNetworks();
@@ -418,6 +419,7 @@ bool connectWifi() {
   }
   return false;
 }
+#endif
 
 // Stay reachable for a few minutes. A successful update restarts the chip.
 void updateMode() {
