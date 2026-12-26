@@ -27,7 +27,7 @@
 #endif
 
 // Shown at the bottom of the screen: change it to see that an update went through.
-constexpr const char* VERSION = "v6";
+constexpr const char* VERSION = "v7";
 
 // --- Wiring: WeAct 2.9" black/white/red e-paper (SPI) ---
 constexpr int8_t EPD_SCK  = 4;   // "SCL" on the screen (SPI clock, not I2C)
@@ -288,13 +288,19 @@ void refreshScreen(const Measure& m, Wake wake) {
 }
 
 // ---------- sleep ----------
+// USB power shows at the divider (~5 V). Serial.isPlugged() alone is not enough: it
+// turns false when the computer puts the idle port to sleep, monitor closed.
+bool onUsb() {
+  return powerState(readBattery()) == Power::Usb || Serial.isPlugged();
+}
+
 // Plugged into a computer: same rhythm, without deep sleep, which would cut the
 // serial monitor and the uploads. Returns false if the USB gets unplugged.
 bool waitOnUsb(bool timer, Wake& wake) {
   Serial.println("USB branche : pause sans sommeil profond (minuterie ou bouton)");
   digitalWrite(LED_PIN, HIGH);  // off, as if asleep
   uint32_t t0 = millis();
-  while (Serial.isPlugged()) {
+  while (onUsb()) {
     if (digitalRead(BUTTON_PIN) == LOW) {
       wake = Wake::Button;
       return true;
@@ -316,7 +322,7 @@ Wake rest(bool timer = true) {
   delay(50);  // debounce
 
   Wake wake;
-  if (Serial.isPlugged() && waitOnUsb(timer, wake)) return wake;
+  if (onUsb() && waitOnUsb(timer, wake)) return wake;
 
   if (digitalRead(BUTTON_PIN) == HIGH) {
     esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << BUTTON_PIN, ESP_GPIO_WAKEUP_GPIO_LOW);
