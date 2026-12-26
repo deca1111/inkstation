@@ -1,5 +1,6 @@
 // inkstation: wake up, measure, refresh the e-paper if needed, sleep again.
-// Everything happens in setup(): each wake-up from deep sleep restarts there.
+// On battery, each wake-up from deep sleep restarts from setup(). Plugged into a
+// computer, the chip stays awake between two cycles, to keep the USB port alive.
 #include <Arduino.h>
 #include <SPI.h>
 #include <Wire.h>
@@ -26,7 +27,7 @@
 #endif
 
 // Shown at the bottom of the screen: change it to see that an update went through.
-constexpr const char* VERSION = "v4";
+constexpr const char* VERSION = "v5";
 
 // --- Wiring: WeAct 2.9" black/white/red e-paper (SPI) ---
 constexpr int8_t EPD_SCK  = 4;   // "SCL" on the screen (SPI clock, not I2C)
@@ -287,11 +288,36 @@ void refreshScreen(const Measure& m, Wake wake) {
 }
 
 // ---------- sleep ----------
-void goToSleep(bool timer = true) {
+// Plugged into a computer: same rhythm, without deep sleep, which would cut the
+// serial monitor and the uploads. Returns false if the USB gets unplugged.
+bool waitOnUsb(bool timer, Wake& wake) {
+  Serial.println("USB branche : pause sans sommeil profond (minuterie ou bouton)");
+  digitalWrite(LED_PIN, HIGH);  // off, as if asleep
+  uint32_t t0 = millis();
+  while (Serial.isPlugged()) {
+    if (digitalRead(BUTTON_PIN) == LOW) {
+      wake = Wake::Button;
+      return true;
+    }
+    if (timer && millis() - t0 >= SLEEP_SECONDS * 1000) {
+      wake = Wake::Timer;
+      return true;
+    }
+    delay(20);
+  }
+  return false;
+}
+
+// Rest until the next cycle, and tell what ended the rest.
+Wake rest(bool timer = true) {
   // A held button would wake the chip at once: wait for its release.
   uint32_t t0 = millis();
   while (digitalRead(BUTTON_PIN) == LOW && millis() - t0 < 10000) delay(20);
   delay(50);  // debounce
+
+  Wake wake;
+  if (Serial.isPlugged() && waitOnUsb(timer, wake)) return wake;
+
   if (digitalRead(BUTTON_PIN) == HIGH) {
     esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << BUTTON_PIN, ESP_GPIO_WAKEUP_GPIO_LOW);
   } else {
@@ -303,7 +329,7 @@ void goToSleep(bool timer = true) {
   Serial.flush();
   delay(100);
   digitalWrite(LED_PIN, HIGH);  // off
-  esp_deep_sleep_start();
+  esp_deep_sleep_start();       // never returns: the next cycle starts from setup()
 }
 
 // ---------- update over Wi-Fi ----------
@@ -375,20 +401,39 @@ void pickTxPower() {
   Serial.printf("  -> %s dBm\n", best->name);
 }
 
+// Three tries, louder and louder. The LED blinks fast meanwhile.
+bool connectWifi() {
+  constexpr wifi_power_t POWERS[] = {WIFI_POWER_8_5dBm, WIFI_POWER_15dBm, WIFI_POWER_19_5dBm};
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(HOSTNAME);
+  for (wifi_power_t power : POWERS) {
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.setTxPower(power);
+    WiFi.setSleep(false);  // radio always listening: power saving loses packets and slows the update
+    uint32_t t0 = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 10000) blink(1, 100);
+    if (WiFi.status() == WL_CONNECTED) return true;
+    Serial.printf("  echec a %.1f dBm (etat %d)\n", static_cast<int>(power) / 4.0f, static_cast<int>(WiFi.status()));
+    WiFi.disconnect();
+    delay(200);
+  }
+
+  // Why? Look for the network.
+  int found = WiFi.scanNetworks(), best = -1;
+  for (int i = 0; i < found; ++i) {
+    if (WiFi.SSID(i) == WIFI_SSID && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  }
+  if (best >= 0) Serial.printf("  reseau vu a %d dBm : liaison trop faible ou mot de passe\n", static_cast<int>(WiFi.RSSI(best)));
+  else Serial.printf("  reseau introuvable parmi %d vus : nom, distance, ou 5 GHz seulement\n", max(found, 0));
+  return false;
+}
+
 // Stay reachable for a few minutes. A successful update restarts the chip.
 void updateMode() {
 #if HAS_SECRETS
   Serial.printf("Mise a jour : connexion a \"%s\"...\n", WIFI_SSID);
   blink(5, 60);  // "you can release the button"
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(HOSTNAME);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);  // enough to connect, see pickTxPower()
-  WiFi.setSleep(false);  // radio always listening: power saving loses packets and slows the update
-  uint32_t t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) blink(1, 100);
-
-  if (WiFi.status() == WL_CONNECTED) {
+  if (connectWifi()) {
     pickTxPower();
     ArduinoOTA.setHostname(HOSTNAME);
     ArduinoOTA.setPassword(OTA_PASSWORD);
@@ -401,7 +446,7 @@ void updateMode() {
 
     while (digitalRead(BUTTON_PIN) == LOW) delay(10);  // still held from the start
     delay(50);
-    t0 = millis();
+    uint32_t t0 = millis();
     while (millis() - t0 < OTA_WINDOW_MS && digitalRead(BUTTON_PIN) == HIGH) {
       ArduinoOTA.handle();
       digitalWrite(LED_PIN, millis() / 500 % 2);  // slow blink: waiting for an update
@@ -410,29 +455,22 @@ void updateMode() {
     ArduinoOTA.end();
     Serial.println("Mise a jour : termine sans mise a jour");
   } else {
-    Serial.println("Mise a jour : Wi-Fi injoignable (nom, mot de passe, 2,4 GHz ?)");
-    blink(15, 60);
+    Serial.println("Mise a jour : Wi-Fi injoignable, retour au cycle normal");
+    blink(3, 700);  // 3 slow blinks: failed
   }
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
   digitalWrite(LED_PIN, LOW);
 #else
   Serial.println("Mise a jour : creer include/secrets.h d'abord");
-  blink(15, 60);
+  blink(3, 700);
 #endif
 }
 
-void setup() {
-  Wake wake = wakeReason();
+// One cycle: measure, refresh the screen if needed, rest. Returns the next wake-up.
+Wake runCycle(Wake wake) {
   ++cycle;
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);  // on
-
-  // Someone is there: give the serial monitor time to connect.
-  Serial.begin(115200);
-  uint32_t t0 = millis();
-  while (wake != Wake::Timer && !Serial && millis() - t0 < 3000) delay(10);
   Serial.printf("\n=== Cycle %lu, reveil : %s ===\n", cycle, wakeName(wake));
 
   if (buttonHeld()) updateMode();
@@ -444,7 +482,7 @@ void setup() {
   if (power == Power::Empty) {
     if (powerState(shown.volts) != Power::Empty) refreshScreen(m, wake);
     shown = m;
-    goToSleep(false);  // no timer: wait for a press, once charged
+    return rest(false);  // no timer: wait for a press, once charged
   }
   if (m.ahtOk) Serial.printf("AHT20  : %.2f C, %.1f %% d'humidite\n", m.temp, m.hum);
   else Serial.println("AHT20  : ne repond pas (0x38)");
@@ -459,8 +497,21 @@ void setup() {
     ++skipped;
     Serial.println("Ecran : rien de neuf, image gardee");
   }
-  goToSleep();
+  return rest();
 }
 
-// Never reached: every wake-up restarts from setup().
-void loop() {}
+Wake nextWake;
+
+void setup() {
+  nextWake = wakeReason();
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, LOW);  // on
+
+  // Someone is there: give the serial monitor time to connect.
+  Serial.begin(115200);
+  uint32_t t0 = millis();
+  while (nextWake != Wake::Timer && !Serial && millis() - t0 < 3000) delay(10);
+}
+
+void loop() { nextWake = runCycle(nextWake); }
