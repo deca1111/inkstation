@@ -25,7 +25,7 @@
 #endif
 
 // Shown at the bottom of the screen: change it to see that an update went through.
-constexpr const char* VERSION = "v2";
+constexpr const char* VERSION = "v3";
 
 // --- Wiring: WeAct 2.9" black/white/red e-paper (SPI) ---
 constexpr int8_t EPD_SCK  = 4;   // "SCL" on the screen (SPI clock, not I2C)
@@ -333,16 +333,19 @@ void updateMode() {
   WiFi.setHostname(HOSTNAME);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   WiFi.setTxPower(WIFI_POWER_8_5dBm);  // the small antenna of the Super Mini works better so
+  WiFi.setSleep(false);  // radio always listening: power saving loses packets and slows the update
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) blink(1, 100);
 
   if (WiFi.status() == WL_CONNECTED) {
     ArduinoOTA.setHostname(HOSTNAME);
     ArduinoOTA.setPassword(OTA_PASSWORD);
+    ArduinoOTA.setTimeout(8000);  // ms without data before giving up (default 1000: too short on a weak link)
     ArduinoOTA.onStart([] { Serial.println("Mise a jour : reception..."); });
     ArduinoOTA.onError([](ota_error_t e) { Serial.printf("Mise a jour : erreur %u\n", e); });
     ArduinoOTA.begin();
-    Serial.printf("Mise a jour : pret 5 min, %s.local ou %s\n", HOSTNAME, WiFi.localIP().toString().c_str());
+    Serial.printf("Mise a jour : pret 5 min, %s.local ou %s, signal %d dBm\n", HOSTNAME,
+                  WiFi.localIP().toString().c_str(), WiFi.RSSI());
 
     while (digitalRead(BUTTON_PIN) == LOW) delay(10);  // still held from the start
     delay(50);
