@@ -14,6 +14,7 @@
 #include <esp_sleep.h>
 #include <WiFi.h>
 #include <ArduinoOTA.h>
+#include <ping/ping_sock.h>
 
 // Wi-Fi settings, never committed: copy secrets.example.h to secrets.h.
 // Without that file, everything works except the update over Wi-Fi.
@@ -25,7 +26,7 @@
 #endif
 
 // Shown at the bottom of the screen: change it to see that an update went through.
-constexpr const char* VERSION = "v3";
+constexpr const char* VERSION = "v4";
 
 // --- Wiring: WeAct 2.9" black/white/red e-paper (SPI) ---
 constexpr int8_t EPD_SCK  = 4;   // "SCL" on the screen (SPI clock, not I2C)
@@ -324,6 +325,56 @@ void blink(int times, uint32_t ms) {
   }
 }
 
+// Ping the router: how many answers come back out of `count`?
+int pingRouter(int count) {
+  esp_ping_config_t config = ESP_PING_DEFAULT_CONFIG();
+  config.target_addr.type = IPADDR_TYPE_V4;
+  config.target_addr.u_addr.ip4.addr = static_cast<uint32_t>(WiFi.gatewayIP());
+  config.count = count;
+  config.interval_ms = 50;
+  config.timeout_ms = 300;
+
+  static volatile bool done;
+  done = false;
+  esp_ping_callbacks_t callbacks = {};
+  callbacks.on_ping_end = [](esp_ping_handle_t, void*) { done = true; };
+
+  esp_ping_handle_t ping;
+  if (esp_ping_new_session(&config, &callbacks, &ping) != ESP_OK) return 0;
+  esp_ping_start(ping);
+  while (!done) delay(10);
+  uint32_t received = 0;
+  esp_ping_get_profile(ping, ESP_PING_PROF_REPLY, &received, sizeof(received));
+  esp_ping_delete_session(ping);
+  return received;
+}
+
+// Some Super Minis garble their signal at full power, others need it: try the
+// levels on this board and keep the one that loses the fewest packets.
+void pickTxPower() {
+  struct Level { wifi_power_t power; const char* name; };
+  constexpr Level LEVELS[] = {
+      {WIFI_POWER_8_5dBm, "8.5"}, {WIFI_POWER_11dBm, "11"}, {WIFI_POWER_13dBm, "13"},
+      {WIFI_POWER_15dBm, "15"},   {WIFI_POWER_17dBm, "17"}, {WIFI_POWER_19_5dBm, "19.5"}};
+  constexpr int PINGS = 20;
+
+  const Level* best = &LEVELS[0];
+  int bestReceived = -1;
+  Serial.printf("Wi-Fi : canal %ld, essai des puissances\n", WiFi.channel());
+  for (const Level& level : LEVELS) {
+    WiFi.setTxPower(level.power);
+    delay(100);
+    int received = pingRouter(PINGS);
+    Serial.printf("  %4s dBm : %2d/%d reponses, signal recu %d dBm\n", level.name, received, PINGS, WiFi.RSSI());
+    if (received > bestReceived) {
+      best = &level;
+      bestReceived = received;
+    }
+  }
+  WiFi.setTxPower(best->power);
+  Serial.printf("  -> %s dBm\n", best->name);
+}
+
 // Stay reachable for a few minutes. A successful update restarts the chip.
 void updateMode() {
 #if HAS_SECRETS
@@ -332,12 +383,13 @@ void updateMode() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);  // the small antenna of the Super Mini works better so
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);  // enough to connect, see pickTxPower()
   WiFi.setSleep(false);  // radio always listening: power saving loses packets and slows the update
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) blink(1, 100);
 
   if (WiFi.status() == WL_CONNECTED) {
+    pickTxPower();
     ArduinoOTA.setHostname(HOSTNAME);
     ArduinoOTA.setPassword(OTA_PASSWORD);
     ArduinoOTA.setTimeout(8000);  // ms without data before giving up (default 1000: too short on a weak link)
