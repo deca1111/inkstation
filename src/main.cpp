@@ -12,6 +12,20 @@
 #include <Fonts/FreeSansBold9pt7b.h>
 #include <Fonts/FreeSans9pt7b.h>
 #include <esp_sleep.h>
+#include <WiFi.h>
+#include <ArduinoOTA.h>
+
+// Wi-Fi settings, never committed: copy secrets.example.h to secrets.h.
+// Without that file, everything works except the update over Wi-Fi.
+#if __has_include("secrets.h")
+#include "secrets.h"
+#define HAS_SECRETS 1
+#else
+#define HAS_SECRETS 0
+#endif
+
+// Shown at the bottom of the screen: change it to see that an update went through.
+constexpr const char* VERSION = "v1";
 
 // --- Wiring: WeAct 2.9" black/white/red e-paper (SPI) ---
 constexpr int8_t EPD_SCK  = 4;   // "SCL" on the screen (SPI clock, not I2C)
@@ -31,6 +45,18 @@ constexpr uint8_t BMP_ADDRS[] = {0x77, 0x76};  // depends on the module
 constexpr uint8_t BUTTON_PIN = 5;  // only GPIO0 to GPIO5 can end a deep sleep
 constexpr uint8_t LED_PIN = 8;     // active low: on = awake
 
+// --- Battery: 1M / 1M divider to GND, 100 nF across the lower resistor ---
+constexpr uint8_t BATTERY_PIN = 0;
+constexpr float V_ABSENT = 2.5f;    // under it: no battery behind the divider
+constexpr float V_EMPTY = 3.3f;     // stop here to protect the cell
+constexpr float V_USB = 4.4f;       // no Li-ion cell goes that high: USB power
+constexpr float BAR_LEVELS[] = {3.55f, 3.70f, 3.80f, 3.95f};
+
+// --- Update over Wi-Fi: hold the button ---
+constexpr uint32_t HOLD_MS = 3000;
+constexpr uint32_t OTA_WINDOW_MS = 5 * 60 * 1000;
+constexpr const char* HOSTNAME = "inkstation";
+
 // --- Settings ---
 constexpr uint32_t SLEEP_SECONDS = 5 * 60;
 constexpr uint32_t MAX_SKIPPED = 11;   // redraw at least once an hour (12 x 5 min)
@@ -42,7 +68,22 @@ constexpr uint8_t SCREEN_ROTATION = 3;  // landscape; 1 = the other way up
 struct Measure {
   bool ahtOk, bmpOk;
   float temp, hum, pres;
+  float volts;  // battery
 };
+
+enum class Power { Absent, Empty, Battery, Usb };
+
+Power powerState(float v) {
+  if (v < V_ABSENT) return Power::Absent;
+  if (v < V_EMPTY) return Power::Empty;
+  return v > V_USB ? Power::Usb : Power::Battery;
+}
+
+int batteryBars(float v) {
+  int bars = 0;
+  for (float level : BAR_LEVELS) bars += v > level;
+  return bars;
+}
 
 // RTC memory: survives deep sleep, cleared on power-up or RST.
 RTC_DATA_ATTR uint32_t cycle = 0;
@@ -73,8 +114,15 @@ bool answers(uint8_t addr) {
   return Wire.endTransmission() == 0;
 }
 
+float readBattery() {
+  uint32_t mv = 0;
+  for (int i = 0; i < 16; ++i) mv += analogReadMilliVolts(BATTERY_PIN);
+  return mv / 16 * 2 / 1000.0f;  // the divider halves the voltage
+}
+
 Measure readSensors() {
   Measure m = {};
+  m.volts = readBattery();  // before the screen: its refresh pulls the voltage down
   Wire.begin(I2C_SDA, I2C_SCL);
 
   sensors_event_t humidity, temperature;
@@ -102,6 +150,8 @@ Measure readSensors() {
 bool needsRedraw(const Measure& m, Wake wake) {
   if (wake != Wake::Timer || skipped >= MAX_SKIPPED) return true;
   if (m.ahtOk != shown.ahtOk || m.bmpOk != shown.bmpOk) return true;
+  if (powerState(m.volts) != powerState(shown.volts)) return true;
+  if (batteryBars(m.volts) != batteryBars(shown.volts) && fabsf(m.volts - shown.volts) >= 0.05f) return true;
   if (m.ahtOk && (fabsf(m.temp - shown.temp) >= DELTA_TEMP || fabsf(m.hum - shown.hum) >= DELTA_HUM)) return true;
   return m.bmpOk && fabsf(m.pres - shown.pres) >= DELTA_PRES;
 }
@@ -114,15 +164,47 @@ void text(int16_t x, int16_t y, const GFXfont* font, uint16_t color, const char*
   display.print(s);
 }
 
+// Battery icon at the bottom right, red when it is time to charge.
+void drawBattery(float v) {
+  Power power = powerState(v);
+  int bars = power == Power::Usb ? 4 : batteryBars(v);
+  uint16_t color = power == Power::Battery && bars == 0 ? GxEPD_RED : GxEPD_BLACK;
+  display.drawRect(262, 106, 27, 14, color);
+  display.fillRect(289, 110, 3, 6, color);
+  if (power == Power::Absent) {
+    display.drawLine(262, 119, 288, 106, color);
+    return;
+  }
+  for (int i = 0; i < bars; ++i) display.fillRect(265 + i * 6, 109, 4, 8, color);
+}
+
+void drawEmpty() {
+  display.setRotation(SCREEN_ROTATION);
+  display.setTextWrap(false);
+  display.setTextSize(1);
+  display.setFullWindow();
+  display.firstPage();
+  do {
+    display.fillScreen(GxEPD_WHITE);
+    text(20, 60, &FreeSansBold18pt7b, GxEPD_RED, "Batterie vide");
+    text(20, 92, &FreeSans9pt7b, GxEPD_BLACK, "Recharger, puis appuyer.");
+  } while (display.nextPage());
+}
+
 void drawScreen(const Measure& m, Wake wake) {
-  char temp[8] = "--", hum[8] = "--", pres[8] = "--", status[40];
+  char temp[8] = "--", hum[8] = "--", pres[8] = "--", status[40], volts[8];
   if (m.ahtOk) {
     snprintf(temp, sizeof(temp), "%.1f", m.temp);
     snprintf(hum, sizeof(hum), "%.0f%%", m.hum);
   }
   if (m.bmpOk) snprintf(pres, sizeof(pres), "%.0f", m.pres);
   bool ok = m.ahtOk && m.bmpOk;
-  snprintf(status, sizeof(status), "%s  #%lu", wakeName(wake), cycle);
+  snprintf(status, sizeof(status), "%s  %s  #%lu", VERSION, wakeName(wake), cycle);
+
+  Power power = powerState(m.volts);
+  if (power == Power::Usb) strcpy(volts, "USB");
+  else if (power == Power::Absent) strcpy(volts, "");
+  else snprintf(volts, sizeof(volts), "%.2fV", m.volts);
 
   display.setRotation(SCREEN_ROTATION);  // 296 x 128
   display.setTextWrap(false);
@@ -148,8 +230,11 @@ void drawScreen(const Measure& m, Wake wake) {
     text(218, 90, &FreeSans9pt7b, GxEPD_BLACK, "hPa");
 
     display.fillRect(4, 100, 288, 1, GxEPD_BLACK);
-    if (ok) text(4, 119, &FreeSans9pt7b, GxEPD_BLACK, status);
-    else text(4, 119, &FreeSansBold9pt7b, GxEPD_RED, "Capteur : verifier le cablage");
+    drawBattery(m.volts);
+    if (ok) {
+      text(4, 119, &FreeSans9pt7b, GxEPD_BLACK, status);
+      text(210, 119, &FreeSans9pt7b, GxEPD_BLACK, volts);
+    } else text(4, 119, &FreeSansBold9pt7b, GxEPD_RED, "Capteur : verifier le cablage");
   } while (display.nextPage());
 }
 
@@ -158,7 +243,8 @@ void refreshScreen(const Measure& m, Wake wake) {
   SPI.begin(EPD_SCK, -1, EPD_MOSI, EPD_CS);  // no MISO: the screen only listens
   display.init(0, true, 50, false);
   uint32_t t0 = millis();
-  drawScreen(m, wake);
+  if (powerState(m.volts) == Power::Empty) drawEmpty();
+  else drawScreen(m, wake);
   uint32_t took = millis() - t0;
   display.hibernate();
   Serial.printf("Ecran : fini en %lu ms\n", took);
@@ -166,7 +252,7 @@ void refreshScreen(const Measure& m, Wake wake) {
 }
 
 // ---------- sleep ----------
-void goToSleep() {
+void goToSleep(bool timer = true) {
   // A held button would wake the chip at once: wait for its release.
   uint32_t t0 = millis();
   while (digitalRead(BUTTON_PIN) == LOW && millis() - t0 < 10000) delay(20);
@@ -174,15 +260,77 @@ void goToSleep() {
   if (digitalRead(BUTTON_PIN) == HIGH) {
     esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << BUTTON_PIN, ESP_GPIO_WAKEUP_GPIO_LOW);
   } else {
-    Serial.println("Bouton bloque a la masse : reveil par la minuterie seulement");
+    Serial.println("Bouton bloque a la masse : il ne peut pas servir de reveil");
   }
-  esp_sleep_enable_timer_wakeup(SLEEP_SECONDS * 1000000ULL);  // microseconds
+  if (timer) esp_sleep_enable_timer_wakeup(SLEEP_SECONDS * 1000000ULL);  // microseconds
 
-  Serial.printf("Sommeil profond pour %lu s (ou jusqu'au bouton)\n", SLEEP_SECONDS);
+  Serial.println(timer ? "Sommeil profond (minuterie ou bouton)" : "Sommeil profond (bouton seulement)");
   Serial.flush();
   delay(100);
   digitalWrite(LED_PIN, HIGH);  // off
   esp_deep_sleep_start();
+}
+
+// ---------- update over Wi-Fi ----------
+bool buttonHeld() {
+  uint32_t t0 = millis();
+  while (digitalRead(BUTTON_PIN) == LOW) {
+    if (millis() - t0 >= HOLD_MS) return true;
+    delay(10);
+  }
+  return false;
+}
+
+void blink(int times, uint32_t ms) {
+  for (int i = 0; i < times; ++i) {
+    digitalWrite(LED_PIN, HIGH);
+    delay(ms);
+    digitalWrite(LED_PIN, LOW);
+    delay(ms);
+  }
+}
+
+// Stay reachable for a few minutes. A successful update restarts the chip.
+void updateMode() {
+#if HAS_SECRETS
+  Serial.printf("Mise a jour : connexion a \"%s\"...\n", WIFI_SSID);
+  blink(5, 60);  // "you can release the button"
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(HOSTNAME);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);  // the small antenna of the Super Mini works better so
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) blink(1, 100);
+
+  if (WiFi.status() == WL_CONNECTED) {
+    ArduinoOTA.setHostname(HOSTNAME);
+    ArduinoOTA.setPassword(OTA_PASSWORD);
+    ArduinoOTA.onStart([] { Serial.println("Mise a jour : reception..."); });
+    ArduinoOTA.onError([](ota_error_t e) { Serial.printf("Mise a jour : erreur %u\n", e); });
+    ArduinoOTA.begin();
+    Serial.printf("Mise a jour : pret 5 min, %s.local ou %s\n", HOSTNAME, WiFi.localIP().toString().c_str());
+
+    while (digitalRead(BUTTON_PIN) == LOW) delay(10);  // still held from the start
+    delay(50);
+    t0 = millis();
+    while (millis() - t0 < OTA_WINDOW_MS && digitalRead(BUTTON_PIN) == HIGH) {
+      ArduinoOTA.handle();
+      digitalWrite(LED_PIN, millis() / 500 % 2);  // slow blink: waiting for an update
+      delay(5);
+    }
+    ArduinoOTA.end();
+    Serial.println("Mise a jour : termine sans mise a jour");
+  } else {
+    Serial.println("Mise a jour : Wi-Fi injoignable (nom, mot de passe, 2,4 GHz ?)");
+    blink(15, 60);
+  }
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  digitalWrite(LED_PIN, LOW);
+#else
+  Serial.println("Mise a jour : creer include/secrets.h d'abord");
+  blink(15, 60);
+#endif
 }
 
 void setup() {
@@ -198,7 +346,17 @@ void setup() {
   while (wake != Wake::Timer && !Serial && millis() - t0 < 3000) delay(10);
   Serial.printf("\n=== Cycle %lu, reveil : %s ===\n", cycle, wakeName(wake));
 
+  if (buttonHeld()) updateMode();
+
   Measure m = readSensors();
+  Power power = powerState(m.volts);
+  Serial.printf("Alim   : %.2f V%s\n", m.volts,
+                power == Power::Usb ? " (USB)" : power == Power::Absent ? " (pas de batterie)" : "");
+  if (power == Power::Empty) {
+    if (powerState(shown.volts) != Power::Empty) refreshScreen(m, wake);
+    shown = m;
+    goToSleep(false);  // no timer: wait for a press, once charged
+  }
   if (m.ahtOk) Serial.printf("AHT20  : %.2f C, %.1f %% d'humidite\n", m.temp, m.hum);
   else Serial.println("AHT20  : ne repond pas (0x38)");
   if (m.bmpOk) Serial.printf("BMP280 : %.1f hPa\n", m.pres);
