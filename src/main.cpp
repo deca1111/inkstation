@@ -2,15 +2,25 @@
 #include <Wire.h>
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_BMP280.h>
+#include <esp_sleep.h>
 
 // --- Wiring: AHT20 + BMP280 module -> ESP32-C3 Super Mini (I2C bus) ---
 constexpr int8_t I2C_SDA = 20;  // data line
 constexpr int8_t I2C_SCL = 21;  // clock line
 
+// --- Wake button: between GPIO5 and GND (LOW = pressed) ---
+// On the C3, only GPIO0 to GPIO5 can end a deep sleep.
+constexpr uint8_t BUTTON_PIN = 5;
+constexpr uint8_t LED_PIN = 8;  // onboard blue LED, active low: on = awake
+
 constexpr uint8_t AHT_ADDR = 0x38;
 constexpr uint8_t BMP_ADDRS[] = {0x77, 0x76};  // depends on the module
 
 constexpr uint32_t PERIOD_MS = 2000;
+constexpr uint32_t AWAKE_MS = 15000;  // time awake after the start or the last press
+
+// RTC memory: survives deep sleep, cleared on power-up.
+RTC_DATA_ATTR uint32_t buttonWakes = 0;
 
 Adafruit_AHTX0 aht;           // temperature + humidity
 Adafruit_BMP280 bmp(&Wire);   // pressure + temperature
@@ -44,15 +54,7 @@ void connectSensors() {
   }
 }
 
-void setup() {
-  Serial.begin(115200);
-  uint32_t t0 = millis();
-  while (!Serial && millis() - t0 < 5000) delay(10);  // give the monitor time to connect
-
-  Wire.begin(I2C_SDA, I2C_SCL);
-}
-
-void loop() {
+void printMeasurements() {
   connectSensors();
   Serial.printf("[%6lu ms]\n", millis());
 
@@ -70,9 +72,55 @@ void loop() {
   } else {
     Serial.println("  BMP280 : ne repond pas (0x76 ou 0x77)");
   }
+}
 
-  // The ESP32-C3 heats itself: compare it with the two sensors.
-  Serial.printf("  Puce   : %5.1f C\n", temperatureRead());
+void goToSleep() {
+  Serial.println("Sommeil profond. Appuie sur le bouton pour me reveiller.");
+  Serial.flush();
+  delay(100);
+  digitalWrite(LED_PIN, HIGH);  // off
 
-  delay(PERIOD_MS);
+  // The internal pull-up holds the pin HIGH, a press pulls it to GND.
+  esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << BUTTON_PIN, ESP_GPIO_WAKEUP_GPIO_LOW);
+  esp_deep_sleep_start();  // never returns: a wake-up restarts from setup()
+}
+
+void setup() {
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, LOW);  // on
+
+  bool wokenByButton = esp_sleep_get_wakeup_causes() & (1UL << ESP_SLEEP_WAKEUP_GPIO);
+  if (wokenByButton) ++buttonWakes;
+
+  // USB is off during deep sleep: give the monitor time to reconnect.
+  Serial.begin(115200);
+  uint32_t t0 = millis();
+  while (!Serial && millis() - t0 < 5000) delay(10);
+
+  Serial.printf("\n=== %s (reveils par le bouton : %lu) ===\n",
+                wokenByButton ? "REVEIL PAR LE BOUTON" : "Demarrage", buttonWakes);
+
+  Wire.begin(I2C_SDA, I2C_SCL);
+}
+
+void loop() {
+  static uint32_t awakeSince = millis();
+  static uint32_t lastPrint = millis() - PERIOD_MS;
+  static bool wasPressed = false;
+
+  bool pressed = digitalRead(BUTTON_PIN) == LOW;
+  if (pressed != wasPressed) {
+    Serial.println(pressed ? "  Bouton : appuye" : "  Bouton : relache");
+    wasPressed = pressed;
+  }
+  if (pressed) awakeSince = millis();  // also: never fall asleep on a held button
+
+  if (millis() - lastPrint >= PERIOD_MS) {
+    lastPrint = millis();
+    printMeasurements();
+  }
+
+  if (millis() - awakeSince >= AWAKE_MS) goToSleep();
+  delay(20);  // also debounces the button
 }
