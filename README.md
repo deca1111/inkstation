@@ -39,7 +39,7 @@ the e-paper refresh.
 The dryfit project of this station lives in [`hardware/dryfit/`](hardware/dryfit):
 `dryfit.json` (the parts, the perfboard and its nets, the wires), `variants/`
 (the saved layouts), `enclosures/` (parametric enclosure scripts, the current
-proposal is `compact-cube.js`) and `firmware/stub.js` (the wake cycle played
+proposal is `pcb-cube.js`) and `firmware/stub.js` (the wake cycle played
 against the simulated parts). With dryfit cloned next to this repo:
 
 ```
