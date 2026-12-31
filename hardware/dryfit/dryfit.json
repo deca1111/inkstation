@@ -6,7 +6,7 @@
   "parts": {
     "board": {
       "part": "prototyping/perfboard",
-      "label": "Perfboard",
+      "label": "PCB",
       "labelY": 2,
       "home": {
         "p": [0, 6, 10],
@@ -24,23 +24,28 @@
             "sub": "The brain (22.5 × 18 mm)",
             "rows": [
               ["Role", "Wakes up, reads the sensor, updates the screen, then goes back to deep sleep (~5 µA)."],
-              ["Screen (SPI)", "SCK 4 · MOSI 6 · CS 7 · DC 1 · RST 3 · BUSY 10"],
+              ["Screen (SPI)", "SCK 4 · MOSI 6 · CS 7 · DC 2 · RST 3 · BUSY 10"],
               ["Sensor (I²C)", "SDA 20 · SCL 21"],
-              ["Others", "Battery on GPIO0 (ADC) · button on GPIO5"],
+              ["Others", "Battery on GPIO0 (ADC) · charger detection on GPIO1 · button on GPIO5"],
               ["Mounting", "On 2 female 1×8 headers: it stays removable."]
             ],
             "tip": "The blue LED is on GPIO8, active low: write LOW to light it. Here it lights at each wake."
           }
         },
         "screen": {
-          "kind": "header",
-          "name": "The screen connector",
-          "pins": ["BUSY", "RES", "D/C", "CS", "SCL", "SDA", "GND", "VCC"],
-          "dir": "x",
-          "silkscreen": {
-            "text": "SCREEN",
-            "width": 5
-          }
+          "kind": "pads",
+          "name": "The screen pins (2×4)",
+          "pins": {
+            "BUSY": [0, 0],
+            "RES": [1, 0],
+            "D/C": [0, 1],
+            "CS": [1, 1],
+            "SCL": [0, 2],
+            "SDA": [1, 2],
+            "GND": [0, 3],
+            "VCC": [1, 3]
+          },
+          "silkscreen": {}
         },
         "sensor": {
           "kind": "header",
@@ -55,7 +60,7 @@
         "divider": {
           "kind": "passives",
           "name": "The voltage divider",
-          "size": [8, 3],
+          "size": [5, 3],
           "parts": [
             {
               "type": "resistor",
@@ -69,8 +74,8 @@
             },
             {
               "type": "ceramic-cap",
-              "from": [6, 2],
-              "to": [7, 2]
+              "from": [2, 1],
+              "to": [4, 1]
             }
           ],
           "pins": {
@@ -78,10 +83,12 @@
             "mid": [4, 0],
             "r2": [0, 2],
             "r2b": [4, 2],
-            "c1": [6, 2],
-            "c2": [7, 2]
+            "c1": [4, 1],
+            "c2": [2, 1]
           },
-          "silkscreen": { "text": "2×1 MΩ + 100 nF" },
+          "silkscreen": {
+            "text": "2×1 MΩ + 100 nF"
+          },
           "info": {
             "title": "2 × 1 MΩ divider + 100 nF",
             "sub": "To measure the battery",
@@ -93,28 +100,125 @@
             "tip": "The code reads GPIO0, multiplies by 2 and works out the battery bars."
           }
         },
-        "power": {
+        "charger": {
           "kind": "pads",
-          "name": "The power pads",
+          "name": "The charger pins",
           "pins": {
-            "VIN": [0, 0],
-            "GND": [0, 2]
+            "OUT+": [0, 0],
+            "B+": [0, 1],
+            "B-": [0, 4],
+            "OUT-": [0, 5]
+          },
+          "silkscreen": {}
+        },
+        "battery": {
+          "kind": "header",
+          "name": "The battery connector",
+          "pins": ["+", "-"],
+          "dir": "x",
+          "silkscreen": {
+            "text": "BAT + −",
+            "width": 4
+          }
+        },
+        "usbSense": {
+          "kind": "passives",
+          "name": "The USB detection divider",
+          "size": [5, 3],
+          "parts": [
+            {
+              "type": "resistor",
+              "from": [0, 0],
+              "to": [4, 0],
+              "value": "220k"
+            },
+            {
+              "type": "resistor",
+              "from": [0, 2],
+              "to": [4, 2],
+              "value": "330k"
+            }
+          ],
+          "pins": {
+            "top": [0, 0],
+            "mid": [4, 0],
+            "r2": [0, 2],
+            "r2b": [4, 2]
           },
           "silkscreen": {
-            "VIN": "BAT+",
-            "GND": "GND"
+            "text": "220k 330k"
+          },
+          "info": {
+            "title": "220 kΩ / 330 kΩ divider",
+            "sub": "To see the charger being plugged in",
+            "rows": [
+              ["Role", "Brings the 5 V of IN+ down to 3 V for GPIO1."],
+              ["Cost", "Draws nothing on battery: IN+ is only live with a cable in."]
+            ],
+            "tip": "It says “plugged in”, not “charge finished”."
+          }
+        },
+        "pullup": {
+          "kind": "passives",
+          "name": "The GPIO2 pull-up",
+          "size": [5, 1],
+          "parts": [
+            {
+              "type": "resistor",
+              "from": [0, 0],
+              "to": [4, 0],
+              "value": "10k"
+            }
+          ],
+          "pins": {
+            "v": [0, 0],
+            "io": [4, 0]
+          },
+          "silkscreen": {
+            "text": "10k"
+          },
+          "info": {
+            "title": "10 kΩ pull-up",
+            "sub": "GPIO2 to 3.3 V",
+            "rows": [
+              ["Role", "GPIO2 is read when the chip starts: it has to be high then."]
+            ]
+          }
+        },
+        "inPlus": {
+          "kind": "pads",
+          "name": "The charger IN+ pin",
+          "pins": {
+            "IN+": [0, 0]
+          },
+          "silkscreen": {}
+        },
+        "inMinus": {
+          "kind": "pads",
+          "name": "The charger IN− pin",
+          "pins": {
+            "IN-": [0, 0]
+          },
+          "silkscreen": {}
+        },
+        "switch": {
+          "kind": "header",
+          "name": "The switch wires",
+          "pins": ["IN", "OUT"],
+          "dir": "x",
+          "silkscreen": {
+            "text": "SWITCH",
+            "width": 5
           }
         },
         "button": {
-          "kind": "pads",
-          "name": "The button pads",
-          "pins": {
-            "BTN": [0, 0],
-            "GND": [0, 2]
-          },
+          "kind": "header",
+          "name": "The button wires",
+          "pins": ["BTN", "GND"],
+          "dir": "x",
           "silkscreen": {
-            "BTN": "BTN",
-            "GND": "GND"
+            "text": "BUTTON",
+            "width": 5
           }
         }
       },
@@ -122,17 +226,17 @@
         {
           "net": "gnd",
           "name": "Ground",
-          "pins": ["power.GND", "esp.GND", "screen.GND", "sensor.GND", "divider.r2", "divider.c2", "button.GND"]
+          "pins": ["charger.OUT-", "esp.GND", "screen.GND", "sensor.GND", "divider.r2", "divider.c2", "button.GND", "inMinus.IN-", "usbSense.r2"]
         },
         {
           "net": "v33",
           "name": "3.3 V",
-          "pins": ["esp.3V3", "screen.VCC", "sensor.VDD"]
+          "pins": ["esp.3V3", "screen.VCC", "sensor.VDD", "pullup.v"]
         },
         {
           "net": "vin",
           "name": "Battery",
-          "pins": ["power.VIN", "esp.5V", "divider.top"]
+          "pins": ["switch.OUT", "esp.5V", "divider.top"]
         },
         {
           "net": "adc",
@@ -152,7 +256,7 @@
         {
           "net": "spi",
           "name": "D/C",
-          "pins": ["screen.D/C", "esp.GPIO1"]
+          "pins": ["screen.D/C", "esp.GPIO2", "pullup.io"]
         },
         {
           "net": "spi",
@@ -183,6 +287,46 @@
           "net": "btn",
           "name": "Wake",
           "pins": ["button.BTN", "esp.GPIO5"]
+        },
+        {
+          "net": "vin",
+          "name": "Battery",
+          "pins": ["switch.OUT", "esp.5V", "divider.top"]
+        },
+        {
+          "net": "gnd",
+          "name": "Cell −",
+          "pins": ["charger.OUT-", "esp.GND", "screen.GND", "sensor.GND", "divider.r2", "divider.c2", "button.GND", "inMinus.IN-", "usbSense.r2"]
+        },
+        {
+          "net": "vin",
+          "name": "Battery",
+          "pins": ["switch.OUT", "esp.5V", "divider.top"]
+        },
+        {
+          "net": "vin",
+          "name": "Cell +",
+          "pins": ["battery.+", "charger.B+"]
+        },
+        {
+          "net": "gnd",
+          "name": "Cell −",
+          "pins": ["battery.-", "charger.B-"]
+        },
+        {
+          "net": "vin",
+          "name": "OUT+",
+          "pins": ["charger.OUT+", "switch.IN"]
+        },
+        {
+          "net": "vin",
+          "name": "USB 5 V",
+          "pins": ["inPlus.IN+", "usbSense.top"]
+        },
+        {
+          "net": "adc",
+          "name": "USB sense",
+          "pins": ["usbSense.mid", "usbSense.r2b", "esp.GPIO1"]
         }
       ],
       "netColors": {
@@ -194,77 +338,15 @@
         "adc": "#a66bd3",
         "btn": "#3d8bfd"
       },
-      "presets": {
-        "prototype": {
-          "name": "Prototype: large board, removable ESP, Dupont plugs everywhere",
-          "board": {
-            "cols": 27,
-            "rows": 19,
-            "items": {
-              "esp": {
-                "at": [2, 4],
-                "mount": "socket"
-              },
-              "screen": {
-                "at": [10, 1],
-                "conn": "dupont"
-              },
-              "sensor": {
-                "at": [25, 6],
-                "conn": "dupont"
-              },
-              "divider": {
-                "at": [11, 13]
-              },
-              "power": {
-                "at": [0, 16]
-              },
-              "button": {
-                "at": [24, 16]
-              }
-            }
-          }
-        },
-        "compact": {
-          "name": "Compact: ESP soldered, right-angle header for the screen, sensor soldered",
-          "board": {
-            "cols": 18,
-            "rows": 11,
-            "items": {
-              "esp": {
-                "at": [0, 2],
-                "mount": "solder"
-              },
-              "screen": {
-                "at": [9, 0],
-                "conn": "angle"
-              },
-              "sensor": {
-                "at": [17, 3],
-                "conn": "solder"
-              },
-              "divider": {
-                "at": [9, 4]
-              },
-              "power": {
-                "at": [9, 8]
-              },
-              "button": {
-                "at": [12, 8]
-              }
-            }
-          }
-        }
-      },
       "info": {
-        "title": "Perfboard",
-        "sub": "The home-made main board, pads at 2.54 mm pitch",
+        "title": "PCB",
+        "sub": "Behind the screen, on the same 4 holes (91.8 × 37.5 mm)",
         "rows": [
-          ["Role", "Everything meets there: the ESP, the screen connector, the sensor connector, the voltage divider and the power and button pads."],
-          ["Links", "Underneath, solder bridges, bare wire for the rails (3.3 V and ground) and thin insulated wires for the rest."],
-          ["Size", "70 × 50 mm, on 4 brass standoffs."]
+          ["Role", "Carries everything: the ESP, the charger, the sensor, the voltage divider, the 8 pins of the screen."],
+          ["Off the board", "The cell (JST plug), the button and the switch (two soldered wires each)."],
+          ["To check", "The order of the 8 screen pads, on the schematic of WeAct."]
         ],
-        "tip": "Turn on “X-ray” in the bottom bar to see the wiring under the board."
+        "tip": "No copper under the antenna of the ESP, nor around it."
       }
     },
     "screen": {
@@ -288,7 +370,9 @@
     },
     "sensor": {
       "part": "sensors/aht20-bmp280",
-      "options": { "header": "up" },
+      "options": {
+        "header": "up"
+      },
       "label": "AHT20 + BMP280 sensor",
       "labelY": 22,
       "home": {
@@ -307,7 +391,7 @@
       }
     },
     "tp": {
-      "part": "power/tp4056-usb-c",
+      "part": "power/tp4056-mini-usb-c",
       "label": "TP4056 charger",
       "labelY": 14,
       "home": {
@@ -315,19 +399,21 @@
         "r": [0, 0, 0]
       },
       "info": {
-        "title": "TP4056 USB-C charger",
-        "sub": "With DW01 + 8205A protection",
+        "title": "TP4056 mini USB-C charger",
+        "sub": "17.6 × 13.8 mm, with protection",
         "rows": [
-          ["Role", "Charges the cell at ~580 mA up to 4.2 V (2 kΩ R_PROG, to be checked). The protection cuts off around 2.5 V."],
-          ["Outputs", "B+ / B- to the cell, OUT+ / OUT- to the circuit. OUT = the cell voltage, nothing is boosted."],
+          ["Role", "Charges the cell at ~1 A up to 4.2 V (1 A printed under it, resistor marked 102). The protection cuts off around 2.5 V."],
+          ["Outputs", "B+ / B- to the cell, OUT+ / OUT- to the circuit. B+ and OUT+ are the two + holes, joined on the module. OUT = the cell voltage, nothing is boosted."],
           ["LED", "Red = charging · Blue = charged."]
         ],
-        "tip": "It warms up while charging (~+20 °C): keep it away from the sensor."
+        "tip": "It warms up while charging, more than the 28 × 17 mm one: keep it away from the sensor."
       }
     },
     "battery": {
       "part": "power/18650-holder",
-      "options": { "cell": "liitokala-34b" },
+      "options": {
+        "cell": "liitokala-34b"
+      },
       "label": "18650 cell",
       "labelY": 28,
       "home": {
@@ -404,181 +490,235 @@
     {
       "from": ["screen", "BUSY"],
       "to": ["board", "screen.BUSY"],
-      "kind": "ribbon",
-      "color": "#8e44ad",
-      "radius": 0.48,
-      "housingB": true,
-      "lift": 4,
-      "sag": 0.1,
-      "label": "Screen ribbon · BUSY → GPIO10"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · screen BUSY"
     },
     {
       "from": ["screen", "RES"],
       "to": ["board", "screen.RES"],
-      "kind": "ribbon",
-      "color": "#f2f2f2",
-      "radius": 0.48,
-      "housingB": true,
-      "lift": 4,
-      "sag": 0.1,
-      "label": "Screen ribbon · RES → GPIO3"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · screen RES"
     },
     {
       "from": ["screen", "D/C"],
       "to": ["board", "screen.D/C"],
-      "kind": "ribbon",
-      "color": "#27ae60",
-      "radius": 0.48,
-      "housingB": true,
-      "lift": 4,
-      "sag": 0.1,
-      "label": "Screen ribbon · D/C → GPIO1"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · screen D/C"
     },
     {
       "from": ["screen", "CS"],
       "to": ["board", "screen.CS"],
-      "kind": "ribbon",
-      "color": "#e67e22",
-      "radius": 0.48,
-      "housingB": true,
-      "lift": 4,
-      "sag": 0.1,
-      "label": "Screen ribbon · CS → GPIO7"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · screen CS"
     },
     {
       "from": ["screen", "SCL"],
       "to": ["board", "screen.SCL"],
-      "kind": "ribbon",
-      "color": "#f1c40f",
-      "radius": 0.48,
-      "housingB": true,
-      "lift": 4,
-      "sag": 0.1,
-      "label": "Screen ribbon · SCL → GPIO4 (SPI clock)"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · screen SCL"
     },
     {
       "from": ["screen", "SDA"],
       "to": ["board", "screen.SDA"],
-      "kind": "ribbon",
-      "color": "#2f80ed",
-      "radius": 0.48,
-      "housingB": true,
-      "lift": 4,
-      "sag": 0.1,
-      "label": "Screen ribbon · SDA → GPIO6 (SPI data)"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · screen SDA"
     },
     {
       "from": ["screen", "GND"],
       "to": ["board", "screen.GND"],
-      "kind": "ribbon",
-      "color": "#1d1d1f",
-      "radius": 0.48,
-      "housingB": true,
-      "lift": 4,
-      "sag": 0.1,
-      "label": "Screen ribbon · GND → ground"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · screen GND"
     },
     {
       "from": ["screen", "VCC"],
       "to": ["board", "screen.VCC"],
-      "kind": "ribbon",
-      "color": "#d62c1a",
-      "radius": 0.48,
-      "housingB": true,
-      "lift": 4,
-      "sag": 0.1,
-      "label": "Screen ribbon · VCC → 3.3 V"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · screen VCC"
     },
     {
       "from": ["board", "sensor.SCL"],
       "to": ["sensor", "SCL"],
-      "kind": "dupont",
-      "color": "#f1c40f",
-      "radius": 0.62,
-      "housingA": true,
-      "housingB": true,
-      "lift": 6,
-      "sag": 0.16,
-      "label": "Dupont F-F · sensor SCL → GPIO21"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Right-angle pin · sensor SCL"
     },
     {
       "from": ["board", "sensor.GND"],
       "to": ["sensor", "GND"],
-      "kind": "dupont",
-      "color": "#1d1d1f",
-      "radius": 0.62,
-      "housingA": true,
-      "housingB": true,
-      "lift": 6,
-      "sag": 0.16,
-      "label": "Dupont F-F · sensor GND → ground"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Right-angle pin · sensor GND"
     },
     {
       "from": ["board", "sensor.SDA"],
       "to": ["sensor", "SDA"],
-      "kind": "dupont",
-      "color": "#2f80ed",
-      "radius": 0.62,
-      "housingA": true,
-      "housingB": true,
-      "lift": 6,
-      "sag": 0.16,
-      "label": "Dupont F-F · sensor SDA → GPIO20"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Right-angle pin · sensor SDA"
     },
     {
       "from": ["board", "sensor.VDD"],
       "to": ["sensor", "VDD"],
-      "kind": "dupont",
-      "color": "#d62c1a",
-      "radius": 0.62,
-      "housingA": true,
-      "housingB": true,
-      "lift": 6,
-      "sag": 0.16,
-      "label": "Dupont F-F · sensor VDD → 3.3 V"
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Right-angle pin · sensor VDD"
+    },
+    {
+      "from": ["tp", "OUT+"],
+      "to": ["board", "charger.OUT+"],
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · TP4056 OUT+"
+    },
+    {
+      "from": ["tp", "B+"],
+      "to": ["board", "charger.B+"],
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · TP4056 B+"
+    },
+    {
+      "from": ["tp", "B-"],
+      "to": ["board", "charger.B-"],
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · TP4056 B-"
+    },
+    {
+      "from": ["tp", "OUT-"],
+      "to": ["board", "charger.OUT-"],
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · TP4056 OUT-"
+    },
+    {
+      "from": ["tp", "IN+"],
+      "to": ["board", "inPlus.IN+"],
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · TP4056 IN+"
+    },
+    {
+      "from": ["tp", "IN-"],
+      "to": ["board", "inMinus.IN-"],
+      "kind": "solder",
+      "color": "#d8b04a",
+      "radius": 0.03,
+      "lead": 0.4,
+      "lift": 0,
+      "sag": 0,
+      "label": "Pin soldered to the PCB · TP4056 IN-"
     },
     {
       "id": "cell-plus",
       "from": ["battery", "+"],
-      "to": ["tp", "B+"],
+      "to": ["board", "battery.+"],
       "kind": "solder",
       "color": "#d62c1a",
       "style": "floor",
-      "label": "Soldered wire · cell + → TP4056 B+"
+      "label": "Soldered lead · cell +"
     },
     {
       "from": ["battery", "-"],
-      "to": ["tp", "B-"],
+      "to": ["board", "battery.-"],
       "kind": "solder",
       "color": "#1d1d1f",
       "style": "floor",
-      "label": "Soldered wire · cell − → TP4056 B−"
+      "label": "Soldered lead · cell −"
     },
     {
       "id": "charger-out",
-      "from": ["tp", "OUT+"],
+      "from": ["board", "switch.IN"],
       "to": ["switch", "1"],
       "kind": "solder",
       "color": "#d62c1a",
       "style": "floor",
-      "label": "Soldered wire · TP4056 OUT+ → switch"
+      "label": "Cable with a JST 1.25 plug · OUT+ → switch"
     },
     {
       "id": "switch-out",
       "from": ["switch", "2"],
-      "to": ["board", "power.VIN"],
+      "to": ["board", "switch.OUT"],
       "kind": "solder",
       "color": "#d62c1a",
       "style": "floor",
-      "label": "Soldered wire · switch → board (BAT+)"
-    },
-    {
-      "from": ["tp", "OUT-"],
-      "to": ["board", "power.GND"],
-      "kind": "solder",
-      "color": "#1d1d1f",
-      "style": "floor",
-      "label": "Soldered wire · TP4056 OUT− → board ground"
+      "label": "Cable with a JST 1.25 plug · switch → board"
     },
     {
       "from": ["button", "1"],
@@ -586,7 +726,7 @@
       "kind": "solder",
       "color": "#3d8bfd",
       "style": "floor",
-      "label": "Soldered wire · button → GPIO5"
+      "label": "Cable with a JST 1.25 plug · button → GPIO5"
     },
     {
       "from": ["button", "2"],
@@ -594,7 +734,7 @@
       "kind": "solder",
       "color": "#1d1d1f",
       "style": "floor",
-      "label": "Soldered wire · button → ground"
+      "label": "Cable with a JST 1.25 plug · button → ground"
     },
     {
       "id": "usb",
@@ -608,5 +748,6 @@
       "label": "USB-C cable"
     }
   ],
-  "defaultVariant": "cube-compact-v3-claude"
+  "defaultVariant": "cube-compact-v3-claude",
+  "mat": [-200, -150, 250, 250]
 }
