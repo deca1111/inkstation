@@ -26,5 +26,13 @@
   {
     "file": "cube-compact-v3-claude.json",
     "name": "Compact cube v3 (Claude)"
+  },
+  {
+    "file": "compact-cube-v3-claude.json",
+    "name": "Compact cube v3 (Claude)"
+  },
+  {
+    "file": "pcb-cube-v4-claude.json",
+    "name": "PCB cube v4 (Claude)"
   }
 ]
