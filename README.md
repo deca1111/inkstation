@@ -46,6 +46,12 @@ against the simulated parts). With dryfit cloned next to this repo:
 python ../dryfit/dryfit.py hardware/dryfit
 ```
 
+## PCB
+
+A board that carries every module behind the screen lives in
+[`hardware/pcb/`](hardware/pcb) (KiCad 10), with its fabrication files. Rev A has
+not been built yet.
+
 ## Status
 
 | Milestone | Goal | State |
