@@ -7,3 +7,9 @@
 
 # Wi-Fi settings (see include/secrets.example.h)
 include/secrets.h
+
+# KiCad: locks, window state, backups
+~*.lck
+*.kicad_prl
+fp-info-cache
+*-backups/
