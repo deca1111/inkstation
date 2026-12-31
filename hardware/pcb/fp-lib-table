@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "inkstation") (type "KiCad") (uri "${KIPRJMOD}/inkstation.pretty") (options "") (descr "Modules of the inkstation"))
+)
